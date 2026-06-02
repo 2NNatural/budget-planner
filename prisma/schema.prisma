@@ -1,0 +1,81 @@
+// Local-only SQLite datastore for the Budget Planner.
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+enum TxStatus {
+  unreconciled
+  reconciled
+  dismissed // transfers/payments the user explicitly dismissed
+}
+
+enum TxType {
+  purchase
+  payment
+  credit
+  transfer
+}
+
+model Account {
+  id           String        @id @default(cuid())
+  issuer       String // "wells_fargo" | "chase" | "discover"
+  kind         String // "bank" | "credit_card"
+  label        String
+  last4        String?
+  transactions Transaction[]
+  statements   Statement[]
+  createdAt    DateTime      @default(now())
+}
+
+model Category {
+  id           String        @id @default(cuid())
+  name         String        @unique
+  color        String?
+  isSystem     Boolean       @default(false)
+  transactions Transaction[]
+}
+
+model Statement {
+  id           String        @id @default(cuid())
+  accountId    String
+  account      Account       @relation(fields: [accountId], references: [id])
+  fileName     String
+  fileHash     String        @unique // sha256 of bytes -> blocks duplicate file uploads
+  periodStart  DateTime?
+  periodEnd    DateTime?
+  uploadedAt   DateTime      @default(now())
+  transactions Transaction[]
+}
+
+model Transaction {
+  id          String    @id @default(cuid())
+  accountId   String
+  account     Account   @relation(fields: [accountId], references: [id])
+  statementId String
+  statement   Statement @relation(fields: [statementId], references: [id])
+
+  txDate      DateTime
+  rawMerchant String
+  amount      Decimal // signed; expenses negative, income positive
+  txType      TxType
+  status      TxStatus  @default(unreconciled)
+
+  userDescription String?
+  categoryId      String?
+  category        Category? @relation(fields: [categoryId], references: [id])
+
+  isProbableSubscription Boolean @default(false)
+  isProbableTransfer     Boolean @default(false)
+
+  dedupeKey    String   @unique // sha256(txDate|amount|rawMerchant|accountId)
+  reconciledAt DateTime?
+  createdAt    DateTime @default(now())
+
+  @@index([status])
+  @@index([txDate])
+}
